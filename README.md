@@ -2,47 +2,52 @@
 [![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/PrivatePope/rubiks-cube-solver-01-run-20261129/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
 [![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/PrivatePope/rubiks-cube-solver-01-run-20261129/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
 
-# Rubik's Cube Solver
+# Rubik's Cube solver — golf round
 
-A fast, deterministic two-phase (Kociemba) solver for the
-[make.fun rubiks-cube-solver-01-run-20261129 bounty](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129).
+A fresh two-phase (Kociemba) solver for the `rubiks-cube-solver-01-run-20261129`
+bounty. Phase 1 drives the cube into the subgroup `<U, D, R2, L2, F2, B2>` using
+corner-twist, edge-flip and UD-slice coordinates; phase 2 solves inside the
+subgroup using corner and UD-edge permutation coordinates plus the slice
+permutation. All move and pruning tables are generated at runtime (queue BFS);
+nothing is shipped, so the repo stays far under the 1 MiB cap.
 
-`node /bot/main.ts` reads 10 scrambled cubes from `/input/<id>/cube.txt`
-(54-letter facelet strings, Kociemba order U/R/F/D/L/B) and writes each
-solution to `/output/<id>/solution.txt` — as short as possible in the
-half-turn metric, all 10 within 60 seconds, byte-identical every run.
+What this golf round does differently: much larger fixed node budgets
+(60M phase-1 + 20M phase-2 nodes per cube) and up to 10,000 phase-1 candidates
+per cube (max 3,500 per depth, three productive depths, three move orders),
+streamed — each candidate is finished with a phase-2 search as it is found,
+under a per-candidate node cap so one bad candidate cannot eat the pool, and
+the shortest total is kept. Candidates are deduplicated by their phase-2
+state. Two lessons baked in: the pruning tables only give a weak lower bound
+for the phase-1 depth (7–8 vs a true 10–12), so the search walks d1 upward
+from that bound and counts only depths that actually yield candidates; and the
+first candidates in DFS order are often bad, so the search tries hundreds to
+thousands of them, not just the first few dozen.
 
-## How it works
+Every cutoff is a fixed node count — no wall clock, no randomness — so two
+executions write byte-identical outputs.
 
-Phase 1 drives the cube into the `<U,D,R2,L2,F2,B2>` subgroup, using
-corner-twist, edge-flip and UD-slice coordinates with pruning tables
-generated at runtime — including a combined twist+flip table (2187 x 2048)
-that makes the phase-1 search affordable. Phase 2 solves inside the
-subgroup using corner, UD-edge and slice permutation coordinates, with
-combined corner+slice and edge+slice pruning tables. Both phases are
-iterative-deepening searches with **fixed node budgets** (never the wall
-clock), so two runs are byte-identical. Many phase-1 solutions are
-collected — at the minimal depth and one and two deeper, under several
-move orders — and each is finished with an optimal phase-2 search; the
-shortest total wins.
+## Practice score
 
-## Run locally
+**658,554** on the kit practice set (grade-local, `--driver process`,
+`--worktree`), up from the submitted entry's 576,818. Per-cube points:
+i001 812.5, i002 650, i003 592, i004 555.556, i005 767.313, i006 592,
+i007 555.556, i008 698.615, i009 712, i010 650 — all 10 answered, all solved.
+Solution lengths: 16, 20, 20, 21, 19, 20, 21, 19, 20, 20 moves. One run takes
+about 9 seconds for all 10 cubes on this machine, well under the 60-second cap.
+
+## Run it locally
 
 ```sh
-MAKEFUN_INPUT_DIR=practice/input MAKEFUN_OUTPUT_DIR=out node main.ts
+node main.ts
 ```
 
-Node 22, no dependencies, no installs. The whole program is one file,
-`main.ts` (plain JavaScript in a `.ts` file), plus this README and the MIT
-LICENSE — about 23 KB total, far under the 1 MiB cap. All pruning tables
-are generated at startup; nothing is read from outside the repository.
+It reads the 10 cubes from `/input/<id>/cube.txt` (or `$MAKEFUN_INPUT_DIR`)
+and writes each solution to `/output/<id>/solution.txt` (or
+`$MAKEFUN_OUTPUT_DIR`), creating the directories itself. Requires Node 22+
+(plain JavaScript, no dependencies, nothing to install).
 
-## How it scores
+To grade against the kit practice set:
 
-Each cube is a 16–18 move scramble; par is the scramble length minus 2.
-A solved cube earns `200 + 800 * min(1, par/moves)^2` points (1000 at or
-under par). The total is 1000 times the mean over the 10 cubes. On the
-kit's practice set this entry scores **576,818**, above the house
-two-phase 1.0.0 baseline's 564,967 — with solutions of 16–24 moves
-(16 on the easiest cube, 21–24 on the rest). A reward needs a score
-strictly above the house baseline with every instance answered.
+```sh
+node cli/makefun.mjs grade-local --kit . --bot <repo> --driver process --worktree
+```
